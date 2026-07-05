@@ -1,0 +1,554 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Turtle Rock Power — Live Electricity Price · Irvine, CA</title>
+<meta name="description" content="Live electricity price status for Turtle Rock, Irvine, CA. Real-time SCE time-of-use rate period, current ¢/kWh, and countdown to the next rate change.">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>⚡</text></svg>">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #07090f;
+    --bg-2: #0c101a;
+    --card: rgba(255,255,255,.035);
+    --card-border: rgba(255,255,255,.08);
+    --text: #eef1f7;
+    --muted: #8b94a7;
+    --faint: #59617400;
+    --green: #34d399;
+    --teal: #38bdf8;
+    --amber: #fbbf24;
+    --red: #fb7185;
+    --accent: var(--green);
+    --radius: 18px;
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: "Space Grotesk", -apple-system, BlinkMacSystemFont, sans-serif;
+    line-height: 1.5;
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+  .mono { font-family: "IBM Plex Mono", ui-monospace, monospace; font-variant-numeric: tabular-nums; }
+
+  /* ambient glow that shifts with rate period */
+  .glow {
+    position: fixed; inset: 0; z-index: 0; pointer-events: none;
+    background:
+      radial-gradient(60vw 60vw at 50% -18vw, color-mix(in srgb, var(--accent) 16%, transparent), transparent 65%),
+      radial-gradient(50vw 40vw at 85% 110%, color-mix(in srgb, var(--accent) 7%, transparent), transparent 70%);
+    transition: background 1.2s ease;
+  }
+  .grain {
+    position: fixed; inset: 0; z-index: 0; pointer-events: none; opacity: .5;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3CfeComponentTransfer%3E%3CfeFuncA type='linear' slope='0.035'/%3E%3C/feComponentTransfer%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  }
+
+  .wrap { position: relative; z-index: 1; max-width: 1060px; margin: 0 auto; padding: 28px 24px 64px; }
+
+  /* ---------- header ---------- */
+  header { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+  .brand { display: flex; align-items: center; gap: 12px; }
+  .brand .bolt {
+    width: 38px; height: 38px; border-radius: 12px; display: grid; place-items: center;
+    background: color-mix(in srgb, var(--accent) 16%, transparent);
+    border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent);
+    font-size: 19px; transition: all 1.2s ease;
+  }
+  .brand h1 { font-size: 17px; font-weight: 700; letter-spacing: .01em; }
+  .brand small { display: block; color: var(--muted); font-size: 12px; font-weight: 400; }
+  .clock { text-align: right; }
+  .clock .time { font-size: 20px; font-weight: 600; letter-spacing: .02em; }
+  .clock .date { color: var(--muted); font-size: 12px; }
+
+  /* ---------- hero ---------- */
+  .hero {
+    margin-top: 46px; text-align: center;
+  }
+  .status-pill {
+    display: inline-flex; align-items: center; gap: 9px;
+    padding: 8px 18px; border-radius: 999px;
+    background: color-mix(in srgb, var(--accent) 12%, transparent);
+    border: 1px solid color-mix(in srgb, var(--accent) 40%, transparent);
+    color: var(--accent);
+    font-weight: 600; font-size: 14px; letter-spacing: .14em; text-transform: uppercase;
+    transition: all 1.2s ease;
+  }
+  .status-pill .dot {
+    width: 9px; height: 9px; border-radius: 50%; background: var(--accent);
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 60%, transparent);
+    animation: pulse 2.2s infinite;
+  }
+  @keyframes pulse {
+    0%   { box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 55%, transparent); }
+    70%  { box-shadow: 0 0 0 11px transparent; }
+    100% { box-shadow: 0 0 0 0 transparent; }
+  }
+  .price { margin-top: 26px; display: flex; align-items: baseline; justify-content: center; gap: 6px; }
+  .price .value {
+    font-size: clamp(96px, 19vw, 176px); font-weight: 700; line-height: .95;
+    letter-spacing: -.04em; font-variant-numeric: tabular-nums;
+    background: linear-gradient(180deg, var(--text) 30%, color-mix(in srgb, var(--accent) 70%, var(--text)));
+    -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent;
+    transition: all 1.2s ease;
+  }
+  .price .unit { font-size: clamp(22px, 4vw, 34px); color: var(--muted); font-weight: 500; }
+  .price-sub { margin-top: 10px; color: var(--muted); font-size: 15px; }
+  .price-sub b { color: var(--text); font-weight: 600; }
+
+  .countdown {
+    margin: 34px auto 0; max-width: 560px;
+    background: var(--card); border: 1px solid var(--card-border); border-radius: var(--radius);
+    padding: 18px 24px; display: flex; align-items: center; justify-content: space-between; gap: 16px;
+    backdrop-filter: blur(8px);
+  }
+  .countdown .label { color: var(--muted); font-size: 13px; text-align: left; }
+  .countdown .label b { display: block; color: var(--text); font-size: 15px; font-weight: 600; margin-top: 2px; }
+  .countdown .t { font-size: 32px; font-weight: 600; letter-spacing: .03em; white-space: nowrap; }
+
+  /* ---------- timeline ---------- */
+  section { margin-top: 58px; }
+  .sec-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 18px; flex-wrap: wrap; }
+  .sec-head h2 { font-size: 20px; font-weight: 700; letter-spacing: -.01em; }
+  .sec-head p { color: var(--muted); font-size: 13px; }
+
+  .timeline-card {
+    background: var(--card); border: 1px solid var(--card-border); border-radius: var(--radius);
+    padding: 26px 26px 20px; backdrop-filter: blur(8px);
+  }
+  .tl-track { position: relative; height: 62px; border-radius: 10px; overflow: hidden; display: flex; }
+  .tl-seg { height: 100%; position: relative; transition: filter .2s; }
+  .tl-seg:hover { filter: brightness(1.25); }
+  .tl-now {
+    position: absolute; top: -6px; bottom: -6px; width: 2px; background: #fff; z-index: 3;
+    box-shadow: 0 0 12px rgba(255,255,255,.9);
+  }
+  .tl-now::after {
+    content: "NOW"; position: absolute; top: -20px; left: 50%; transform: translateX(-50%);
+    font-size: 10px; font-weight: 700; letter-spacing: .12em; color: #fff;
+    font-family: "Space Grotesk", sans-serif;
+  }
+  .tl-hours { display: flex; justify-content: space-between; margin-top: 10px; color: var(--muted); font-size: 11px; }
+  .legend { display: flex; gap: 20px; margin-top: 18px; flex-wrap: wrap; }
+  .legend span { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); }
+  .legend i { width: 11px; height: 11px; border-radius: 3px; display: inline-block; }
+
+  /* ---------- chart ---------- */
+  .chart-card {
+    background: var(--card); border: 1px solid var(--card-border); border-radius: var(--radius);
+    padding: 26px; backdrop-filter: blur(8px);
+  }
+  .bars { display: flex; align-items: flex-end; gap: 3px; height: 180px; }
+  .bar { flex: 1; border-radius: 4px 4px 2px 2px; min-height: 8px; position: relative; opacity: .82; transition: opacity .15s, transform .15s; }
+  .bar:hover { opacity: 1; transform: scaleY(1.02); transform-origin: bottom; }
+  .bar.now { opacity: 1; outline: 1.5px solid rgba(255,255,255,.85); outline-offset: 1px; }
+  .bar .tip {
+    position: absolute; bottom: calc(100% + 8px); left: 50%; transform: translateX(-50%);
+    background: #1a2030; border: 1px solid var(--card-border); border-radius: 8px;
+    padding: 5px 9px; font-size: 11px; white-space: nowrap; opacity: 0; pointer-events: none;
+    transition: opacity .15s; z-index: 5;
+  }
+  .bar:hover .tip { opacity: 1; }
+  .bar-hours { display: flex; gap: 3px; margin-top: 8px; }
+  .bar-hours span { flex: 1; text-align: center; font-size: 9.5px; color: var(--muted); }
+
+  /* ---------- grid of cards ---------- */
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px; }
+  .card {
+    background: var(--card); border: 1px solid var(--card-border); border-radius: var(--radius);
+    padding: 22px; backdrop-filter: blur(8px);
+  }
+  .card h3 { font-size: 12px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .12em; margin-bottom: 10px; }
+  .card .big { font-size: 26px; font-weight: 700; letter-spacing: -.01em; }
+  .card p { color: var(--muted); font-size: 13px; margin-top: 6px; }
+  .card p b { color: var(--text); font-weight: 600; }
+
+  /* ---------- plan toggle ---------- */
+  .toggle {
+    display: inline-flex; background: var(--card); border: 1px solid var(--card-border);
+    border-radius: 12px; padding: 4px; gap: 4px;
+  }
+  .toggle button {
+    border: 0; background: transparent; color: var(--muted); font: inherit; font-size: 13px; font-weight: 600;
+    padding: 8px 16px; border-radius: 9px; cursor: pointer; transition: all .2s;
+  }
+  .toggle button.active { background: rgba(255,255,255,.1); color: var(--text); }
+
+  /* ---------- rate table ---------- */
+  table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  th, td { text-align: left; padding: 12px 14px; border-bottom: 1px solid var(--card-border); }
+  th { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .1em; font-weight: 600; }
+  td:last-child, th:last-child { text-align: right; }
+  tr.current-row td { background: color-mix(in srgb, var(--accent) 8%, transparent); }
+  tr.current-row td:first-child { border-left: 3px solid var(--accent); }
+  .chip { display: inline-flex; align-items: center; gap: 7px; font-weight: 600; }
+  .chip i { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
+
+  footer { margin-top: 64px; padding-top: 24px; border-top: 1px solid var(--card-border); color: var(--muted); font-size: 12.5px; }
+  footer a { color: #b7c0d4; text-decoration: none; border-bottom: 1px solid rgba(255,255,255,.2); }
+  footer a:hover { color: var(--text); }
+  footer p + p { margin-top: 8px; }
+
+  @media (max-width: 640px) {
+    .countdown { flex-direction: column; text-align: center; }
+    .countdown .label { text-align: center; }
+    .bar-hours span:nth-child(odd) { visibility: hidden; }
+    .tl-hours span:nth-child(odd) { display: none; }
+  }
+</style>
+</head>
+<body>
+<div class="glow"></div>
+<div class="grain"></div>
+<div class="wrap">
+
+  <header>
+    <div class="brand">
+      <div class="bolt">⚡</div>
+      <div>
+        <h1>Turtle Rock Power</h1>
+        <small>Irvine, California · SCE grid · 92603/92612</small>
+      </div>
+    </div>
+    <div class="clock">
+      <div class="time mono" id="clock-time">--:--:--</div>
+      <div class="date" id="clock-date">&nbsp;</div>
+    </div>
+  </header>
+
+  <div class="hero">
+    <div class="status-pill" id="status-pill"><span class="dot"></span><span id="status-name">—</span></div>
+    <div class="price">
+      <span class="value mono" id="price-value">—</span>
+      <span class="unit">¢/kWh</span>
+    </div>
+    <div class="price-sub" id="price-sub">&nbsp;</div>
+    <div class="countdown">
+      <div class="label">Next rate change<b id="next-desc">—</b></div>
+      <div class="t mono" id="next-timer">--:--:--</div>
+    </div>
+  </div>
+
+  <section>
+    <div class="sec-head">
+      <h2>Today’s rate timeline</h2>
+      <p id="tl-caption">—</p>
+    </div>
+    <div class="timeline-card">
+      <div class="tl-track" id="tl-track"></div>
+      <div class="tl-hours">
+        <span>12a</span><span>3a</span><span>6a</span><span>9a</span><span>12p</span><span>3p</span><span>6p</span><span>9p</span><span>12a</span>
+      </div>
+      <div class="legend" id="legend"></div>
+    </div>
+  </section>
+
+  <section>
+    <div class="sec-head">
+      <h2>Next 24 hours</h2>
+      <p>Price forecast from the published rate schedule</p>
+    </div>
+    <div class="chart-card">
+      <div class="bars" id="bars"></div>
+      <div class="bar-hours" id="bar-hours"></div>
+    </div>
+  </section>
+
+  <section>
+    <div class="sec-head">
+      <h2>Right now</h2>
+      <p id="season-note">—</p>
+    </div>
+    <div class="grid">
+      <div class="card">
+        <h3>Best time to run appliances</h3>
+        <div class="big" id="best-window">—</div>
+        <p id="best-note">—</p>
+      </div>
+      <div class="card">
+        <h3>Cost right now</h3>
+        <div class="big mono" id="load-cost">—</div>
+        <p>to run a 3.5&nbsp;kW central A/C for one hour at the current rate.</p>
+      </div>
+      <div class="card">
+        <h3>Within baseline allocation</h3>
+        <div class="big mono" id="baseline-price">—</div>
+        <p>SCE applies a <b>10¢/kWh credit</b> on usage up to your monthly baseline allocation.</p>
+      </div>
+      <div class="card">
+        <h3>Generation provider</h3>
+        <div class="big">OCPA</div>
+        <p>Irvine homes default to <b>Orange County Power Authority</b> generation (rates locked for 2026) with SCE delivery. Prices shown are SCE bundled schedule rates.</p>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <div class="sec-head">
+      <h2>Rate schedule</h2>
+      <div class="toggle" id="plan-toggle">
+        <button data-plan="p49" class="active">TOU-D-4-9PM</button>
+        <button data-plan="p58">TOU-D-5-8PM</button>
+      </div>
+    </div>
+    <div class="card" style="padding: 8px 4px;">
+      <table id="rate-table"></table>
+    </div>
+  </section>
+
+  <footer>
+    <p><b style="color:var(--text)">How this works.</b> Residential electricity in Turtle Rock is billed on Southern California Edison time-of-use schedules — the price changes by hour of day, season, and weekday/weekend/holiday, not minute-to-minute. This page computes the live rate period from the published 2026 schedules using the actual Pacific-time clock, so it is always current. Summer season runs June–September; holidays follow SCE’s observed schedule.</p>
+    <p>Rates: SCE 2026 residential TOU schedules (before baseline credit; taxes and adders excluded). Sources: <a href="https://www.sce.com/save-money/rates-financing/residential-rate-plans/time-of-use-plans" target="_blank" rel="noopener">SCE rate plans</a> · <a href="https://www.ocpower.org/residential-rates/" target="_blank" rel="noopener">OCPA rates</a>. Informational only — check your bill for your exact plan and rates.</p>
+  </footer>
+</div>
+
+<script>
+"use strict";
+
+/* ------------------------------------------------------------------ *
+ *  SCE 2026 residential TOU schedules (¢/kWh, before baseline credit)
+ * ------------------------------------------------------------------ */
+const PERIODS = {
+  on:    { label: "On-Peak",        color: "var(--red)",   hex: "#fb7185" },
+  mid:   { label: "Mid-Peak",       color: "var(--amber)", hex: "#fbbf24" },
+  off:   { label: "Off-Peak",       color: "var(--green)", hex: "#34d399" },
+  soff:  { label: "Super Off-Peak", color: "var(--teal)",  hex: "#38bdf8" },
+};
+
+const PLANS = {
+  p49: {
+    name: "TOU-D-4-9PM", peakStart: 16, peakEnd: 21,
+    summer: { on: 58, mid: 46, off: 34 },
+    winter: { mid: 51, off: 37, soff: 33 },
+  },
+  p58: {
+    name: "TOU-D-5-8PM", peakStart: 17, peakEnd: 20,
+    summer: { on: 74, mid: 53, off: 34 },
+    winter: { mid: 60, off: 38, soff: 32 },
+  },
+};
+
+let activePlan = "p49";
+
+/* ---------------- Pacific-time helpers ---------------- */
+const TZ = "America/Los_Angeles";
+const partsFmt = new Intl.DateTimeFormat("en-US", {
+  timeZone: TZ, year: "numeric", month: "numeric", day: "numeric",
+  hour: "numeric", minute: "numeric", second: "numeric", weekday: "short", hour12: false,
+});
+function la(dateObj) {
+  const p = {};
+  for (const { type, value } of partsFmt.formatToParts(dateObj)) p[type] = value;
+  return {
+    y: +p.year, m: +p.month, d: +p.day,
+    h: +p.hour % 24, min: +p.minute, s: +p.second,
+    wd: p.weekday, // "Sat" etc.
+  };
+}
+
+/* SCE observed holidays: New Year's, Presidents' Day, Memorial Day,
+   July 4, Labor Day, Veterans Day, Thanksgiving, Christmas */
+function nthWeekday(y, m, weekday, n) {          // m 1-12, weekday 0=Sun
+  const first = new Date(Date.UTC(y, m - 1, 1)).getUTCDay();
+  return 1 + ((weekday - first + 7) % 7) + (n - 1) * 7;
+}
+function lastWeekday(y, m, weekday) {
+  const lastDate = new Date(Date.UTC(y, m, 0));
+  return lastDate.getUTCDate() - ((lastDate.getUTCDay() - weekday + 7) % 7);
+}
+function isHoliday(y, m, d) {
+  return (m === 1 && d === 1) ||
+         (m === 2 && d === nthWeekday(y, 2, 1, 3)) ||
+         (m === 5 && d === lastWeekday(y, 5, 1)) ||
+         (m === 7 && d === 4) ||
+         (m === 9 && d === nthWeekday(y, 9, 1, 1)) ||
+         (m === 11 && d === 11) ||
+         (m === 11 && d === nthWeekday(y, 11, 4, 4)) ||
+         (m === 12 && d === 25);
+}
+
+/* ---------------- schedule logic ---------------- */
+function isSummer(m) { return m >= 6 && m <= 9; }
+
+function periodAt(t, planKey) {           // t = la() parts
+  const plan = PLANS[planKey];
+  const weekendish = t.wd === "Sat" || t.wd === "Sun" || isHoliday(t.y, t.m, t.d);
+  const inPeak = t.h >= plan.peakStart && t.h < plan.peakEnd;
+  if (isSummer(t.m)) {
+    if (inPeak) return weekendish ? "mid" : "on";
+    return "off";
+  }
+  if (inPeak) return "mid";
+  if (t.h >= 8 && t.h < plan.peakStart) return "soff";
+  return "off";
+}
+function priceAt(t, planKey) {
+  const plan = PLANS[planKey];
+  return plan[isSummer(t.m) ? "summer" : "winter"][periodAt(t, planKey)];
+}
+
+/* next boundary: scan forward from the next top-of-hour */
+function nextChange(planKey) {
+  const now = new Date();
+  const cur = periodAt(la(now), planKey);
+  let ts = now.getTime();
+  const t0 = la(now);
+  ts += ((60 - t0.min) * 60 - t0.s) * 1000;   // next top of hour
+  for (let i = 0; i < 49; i++) {
+    const t = la(new Date(ts));
+    const p = periodAt(t, planKey);
+    if (p !== cur) return { ts, period: p, price: PLANS[planKey][isSummer(t.m) ? "summer" : "winter"][p] };
+    ts += 3600 * 1000;
+  }
+  return null;
+}
+
+/* ---------------- rendering ---------------- */
+const $ = (id) => document.getElementById(id);
+const fmtHour = (h) => { const x = h % 24; return x === 0 ? "12am" : x < 12 ? x + "am" : x === 12 ? "12pm" : (x - 12) + "pm"; };
+
+function render() {
+  const now = new Date();
+  const t = la(now);
+  const plan = PLANS[activePlan];
+  const period = periodAt(t, activePlan);
+  const price = priceAt(t, activePlan);
+  const P = PERIODS[period];
+
+  document.documentElement.style.setProperty("--accent", P.hex);
+
+  /* clock */
+  $("clock-time").textContent = now.toLocaleTimeString("en-US", { timeZone: TZ, hour12: true, hour: "numeric", minute: "2-digit", second: "2-digit" });
+  $("clock-date").textContent = now.toLocaleDateString("en-US", { timeZone: TZ, weekday: "long", month: "long", day: "numeric", year: "numeric" }) + " · Pacific";
+
+  /* hero */
+  $("status-name").textContent = P.label;
+  $("price-value").textContent = price;
+  const holiday = isHoliday(t.y, t.m, t.d);
+  const dayType = holiday ? "SCE holiday (weekend pricing rules)" : (t.wd === "Sat" || t.wd === "Sun") ? "weekend" : "weekday";
+  $("price-sub").innerHTML = `<b>${plan.name}</b> · ${isSummer(t.m) ? "Summer" : "Winter"} season · ${dayType}`;
+
+  /* countdown */
+  const nc = nextChange(activePlan);
+  if (nc) {
+    const secs = Math.max(0, Math.floor((nc.ts - now.getTime()) / 1000));
+    const hh = String(Math.floor(secs / 3600)).padStart(2, "0");
+    const mm = String(Math.floor((secs % 3600) / 60)).padStart(2, "0");
+    const ss = String(secs % 60).padStart(2, "0");
+    $("next-timer").textContent = `${hh}:${mm}:${ss}`;
+    const at = new Date(nc.ts).toLocaleTimeString("en-US", { timeZone: TZ, hour: "numeric", minute: "2-digit" });
+    const dir = nc.price < price ? "▼ drops" : "▲ rises";
+    $("next-desc").textContent = `${dir} to ${nc.price}¢ · ${PERIODS[nc.period].label} at ${at}`;
+    $("next-timer").style.color = nc.price < price ? "#34d399" : "#fb7185";
+  }
+
+  /* timeline for today */
+  const track = $("tl-track");
+  track.innerHTML = "";
+  const dayBase = { ...t };
+  let seg = null;
+  const segs = [];
+  for (let h = 0; h < 24; h++) {
+    const p = periodAt({ ...dayBase, h }, activePlan);
+    if (seg && seg.p === p) seg.len++;
+    else { seg = { p, start: h, len: 1 }; segs.push(seg); }
+  }
+  for (const s of segs) {
+    const el = document.createElement("div");
+    el.className = "tl-seg";
+    el.style.width = (s.len / 24 * 100) + "%";
+    el.style.background = `linear-gradient(180deg, ${PERIODS[s.p].hex}cc, ${PERIODS[s.p].hex}55)`;
+    el.title = `${PERIODS[s.p].label} · ${fmtHour(s.start)}–${fmtHour(s.start + s.len)} · ${PLANS[activePlan][isSummer(t.m) ? "summer" : "winter"][s.p]}¢/kWh`;
+    track.appendChild(el);
+  }
+  const marker = document.createElement("div");
+  marker.className = "tl-now";
+  marker.style.left = ((t.h + t.min / 60) / 24 * 100) + "%";
+  track.appendChild(marker);
+  $("tl-caption").textContent = `${plan.name} · ${now.toLocaleDateString("en-US", { timeZone: TZ, weekday: "long" })}${holiday ? " (holiday)" : ""}`;
+
+  /* legend */
+  const seasonKey = isSummer(t.m) ? "summer" : "winter";
+  $("legend").innerHTML = Object.keys(PLANS[activePlan][seasonKey])
+    .map(k => `<span><i style="background:${PERIODS[k].hex}"></i>${PERIODS[k].label} · ${PLANS[activePlan][seasonKey][k]}¢</span>`).join("");
+
+  /* 24h bars */
+  const bars = $("bars"), bh = $("bar-hours");
+  bars.innerHTML = ""; bh.innerHTML = "";
+  const maxPrice = Math.max(...Object.values(PLANS[activePlan].summer), ...Object.values(PLANS[activePlan].winter));
+  let ts = now.getTime() - (t.min * 60 + t.s) * 1000;   // top of current hour
+  for (let i = 0; i < 24; i++) {
+    const ht = la(new Date(ts));
+    const p = periodAt(ht, activePlan);
+    const pr = PLANS[activePlan][isSummer(ht.m) ? "summer" : "winter"][p];
+    const bar = document.createElement("div");
+    bar.className = "bar" + (i === 0 ? " now" : "");
+    bar.style.height = (pr / maxPrice * 100) + "%";
+    bar.style.background = `linear-gradient(180deg, ${PERIODS[p].hex}, ${PERIODS[p].hex}66)`;
+    bar.innerHTML = `<div class="tip mono">${fmtHour(ht.h)} · ${pr}¢ · ${PERIODS[p].label}</div>`;
+    bars.appendChild(bar);
+    const lbl = document.createElement("span");
+    lbl.textContent = fmtHour(ht.h).replace("am", "a").replace("pm", "p");
+    bh.appendChild(lbl);
+    ts += 3600 * 1000;
+  }
+
+  /* cards */
+  $("season-note").textContent = isSummer(t.m)
+    ? "Summer season (Jun–Sep): highest prices 4–9pm weekdays"
+    : "Winter season (Oct–May): cheapest hours are 8am–4pm";
+  if (isSummer(t.m)) {
+    $("best-window").textContent = "After 9pm";
+    $("best-note").innerHTML = `Off-peak (<b>${PLANS[activePlan].summer.off}¢</b>) runs 9pm–4pm. Avoid ${fmtHour(plan.peakStart)}–${fmtHour(plan.peakEnd)}.`;
+  } else {
+    $("best-window").textContent = "8am – 4pm";
+    $("best-note").innerHTML = `Super off-peak (<b>${PLANS[activePlan].winter.soff}¢</b>) — solar-rich midday hours are the cheapest of the day.`;
+  }
+  $("load-cost").textContent = "$" + (3.5 * price / 100).toFixed(2);
+  $("baseline-price").textContent = Math.max(0, price - 10) + "¢/kWh";
+
+  /* rate table */
+  const rows = [];
+  const season = isSummer(t.m) ? "summer" : "winter";
+  const defs = {
+    summer: [
+      ["on",  `Weekdays ${fmtHour(plan.peakStart)}–${fmtHour(plan.peakEnd)}`],
+      ["mid", `Weekends & holidays ${fmtHour(plan.peakStart)}–${fmtHour(plan.peakEnd)}`],
+      ["off", "All other hours"],
+    ],
+    winter: [
+      ["mid",  `Every day ${fmtHour(plan.peakStart)}–${fmtHour(plan.peakEnd)}`],
+      ["soff", `8am–${fmtHour(plan.peakStart)}`],
+      ["off",  `${fmtHour(plan.peakEnd)}–8am`],
+    ],
+  };
+  for (const sk of ["summer", "winter"]) {
+    rows.push(`<tr><th colspan="2">${sk === "summer" ? "Summer · Jun–Sep" : "Winter · Oct–May"}${sk === season ? " (current)" : ""}</th><th>¢/kWh</th></tr>`);
+    for (const [k, when] of defs[sk]) {
+      const cur = sk === season && k === period;
+      rows.push(`<tr${cur ? ' class="current-row"' : ""}><td><span class="chip"><i style="background:${PERIODS[k].hex}"></i>${PERIODS[k].label}</span></td><td style="color:var(--muted)">${when}</td><td class="mono">${PLANS[activePlan][sk][k]}</td></tr>`);
+    }
+  }
+  $("rate-table").innerHTML = rows.join("");
+}
+
+/* plan toggle */
+$("plan-toggle").addEventListener("click", (e) => {
+  const btn = e.target.closest("button[data-plan]");
+  if (!btn) return;
+  activePlan = btn.dataset.plan;
+  document.querySelectorAll("#plan-toggle button").forEach(b => b.classList.toggle("active", b === btn));
+  render();
+});
+
+render();
+setInterval(render, 1000);
+</script>
+</body>
+</html>
